@@ -11,7 +11,7 @@ typedef Data = Map<String, dynamic>;
 
 Data fresh(int id) => {
       'id': id, 'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0,
-      'bpm': 0.0, 'key': -1, 'energy': 0.5, 'size': 1.0, 'time': 0.6, 'linked': false,
+      'bpm': 0.0, 'key': -1, 'energy': 0.5, 'size': 1.0, 'time': 0.6, 'linked': true,
     };
 Data data(dynamic m) => Map<String, dynamic>.from(m as Map);
 double num_(dynamic v) => (v as num).toDouble();
@@ -229,8 +229,11 @@ class _LibraryState extends State<Library> {
   Future<void> listen(int id) async {
     if (current != id) {
       await native.invokeMethod('load', {'id': id, 'p': fresh(id)});
-      current = id;
-      playing = false;
+      setState(() {
+        current = id;
+        playing = true;
+      });
+      return;
     }
     final now = await native.invokeMethod<bool>('toggle');
     setState(() => playing = now ?? false);
@@ -254,7 +257,7 @@ class _LibraryState extends State<Library> {
     final id = s['id'] as int;
     final added = projects.containsKey(id);
     return ListTile(
-      onTap: added ? () => open(s) : null,
+      onTap: () => added ? open(s) : listen(id),
       leading: FutureBuilder<Uint8List?>(
         future: art[id] ??= native.invokeMethod<Uint8List>('art', {'id': id}),
         builder: (_, shot) => CircleAvatar(
@@ -345,6 +348,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
   int position = 0, duration = 0;
   String message = '';
   bool exporting = false;
+  String task = 'Export';
   int percent = 0;
   String? outcome;
   Timer? timer;
@@ -412,6 +416,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
         onTap: () => update({
           'speed': active ? 1.0 : speed,
           'pitch': active ? 1.0 : pitch,
+          'linked': true,
           'bass': num_(p['beat']) > 0 ? num_(p['beat']) : (active ? 0.0 : bass),
         }),
         child: Text(label),
@@ -454,12 +459,22 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
             onTap: () {
               Navigator.pop(sheet);
               work(() async {
-                final r = data(await native.invokeMethod('mashup', {'a': id, 'b': s['id'], 'pa': p, 'pb': widget.projects[s['id']]}));
-                p = data(r['pa']);
-                other = data(r['pb']);
-                widget.projects[id] = p;
-                await native.invokeMethod('save', {'p': p});
-                message = r['ok'] == true ? 'Mashup playing' : 'Mashup playing (keys are not a close match)';
+                setState(() {
+                  task = 'Mashup';
+                  exporting = true;
+                  percent = 0;
+                  outcome = null;
+                });
+                try {
+                  final r = data(await native.invokeMethod('mashup', {'a': id, 'b': s['id'], 'pa': p, 'pb': widget.projects[s['id']]}));
+                  p = data(r['pa']);
+                  other = data(widget.projects[s['id']]);
+                  other!['id'] = s['id'];
+                  message = r['info'] as String;
+                } on PlatformException catch (e) {
+                  outcome = 'Mashup failed: ${e.message}';
+                }
+                if (mounted) setState(() => exporting = false);
               });
             },
           ),
@@ -469,6 +484,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
 
   Future<void> export() => work(() async {
         setState(() {
+          task = 'Export';
           exporting = true;
           percent = 0;
           outcome = null;
@@ -482,7 +498,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       });
 
   Widget exportPanel(Color color) {
-    final failed = outcome?.startsWith('Export failed') ?? false;
+    final failed = outcome?.startsWith('$task failed') ?? false;
     final value = exporting ? percent / 100 : (failed ? 0.0 : 1.0);
     return Positioned.fill(
       child: ColoredBox(
@@ -491,7 +507,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(exporting ? 'Exporting... $percent%' : (failed ? 'Export failed' : 'Done 100%'),
+              Text(exporting ? '${task == 'Export' ? 'Exporting' : 'Mixing'}... $percent%' : (failed ? '$task failed' : 'Done 100%'),
                   style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
               const SizedBox(height: 20),
               Container(
@@ -539,8 +555,8 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
           Glass(onTap: () => update({'bpm': bpm * 2}), child: const Text('BPM ×2')),
         ]),
       Wrap(alignment: WrapAlignment.center, children: [
-        preset('Slow', num_(p['speed']) < 1, 0.8, 0.9, 0.25),
-        preset('Speed Up', num_(p['speed']) > 1, 1.22, 1.1, 0),
+        preset('Slow', num_(p['speed']) < 1, 0.83, 0.83, 0.2),
+        preset('Speed Up', num_(p['speed']) > 1, 1.2, 1.2, 0),
         toggle('8D', 'd8', 0.8),
         toggle('Reverb', 'reverb', 0.5),
         Glass(
@@ -562,7 +578,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
         await native.invokeMethod('play');
       }), child: Text(busy ? 'Analyzing...' : '✨ Auto Tune')),
       Glass(
-        onTap: () => update({'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0, 'size': 1.0, 'time': 0.6, 'linked': false}),
+        onTap: () => update({'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0, 'size': 1.0, 'time': 0.6, 'linked': true}),
         child: const Text('Reset'),
       ),
       Glass(color: other == null ? null : color, onTap: pickMashup, child: const Text('Mashup')),

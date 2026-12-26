@@ -102,19 +102,21 @@ class MainActivity : FlutterActivity() {
                 val b = song(call.argument("b"))
                 val pa = map("pa")
                 val pb = map("pb")
+                audio.player.pause()
+                audio.renderPercent = 0
                 thread {
-                    val both = runCatching { analyze(applicationContext, a.uri) to analyze(applicationContext, b.uri) }
+                    val made = runCatching {
+                        val x = analyze(applicationContext, a.uri)
+                        val y = analyze(applicationContext, b.uri)
+                        Mashup.render(applicationContext, a.uri, b.uri, x, y) { audio.renderPercent = it }
+                    }
                     runOnUiThread {
-                        both.fold({ (x, y) ->
-                            val first = pa.copy(bpm = x.bpm, key = x.key, energy = x.energy)
-                            var second = pb.copy(bpm = y.bpm, key = y.key)
-                            fun root(k: Int) = k % 12 + if (k >= 12) 3 else 0
-                            val shift = ((root(x.key) - root(y.key)) % 12 + 18) % 12 - 6
-                            val ok = shift in -2..2
-                            if (ok) second = second.copy(pitch = first.pitch * Math.pow(2.0, shift / 12.0).toFloat())
-                            audio.mashup(a, first, b, second, x.beatMs, y.beatMs)
-                            result.success(mapOf("pa" to first.toMap(), "pb" to second.toMap(), "ok" to ok))
-                        }, { result.error("native", it.message, null) })
+                        audio.renderPercent = -1
+                        made.fold({ (file, info) ->
+                            val clean = pa.copy(speed = 1f, pitch = 1f, d8 = 0f, reverb = 0f, bass = 0f, beat = 0f)
+                            audio.playMix(a, file, clean)
+                            result.success(mapOf("pa" to clean.toMap(), "info" to info))
+                        }, { result.error("native", it.toString(), null) })
                     }
                 }
             }
