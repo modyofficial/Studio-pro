@@ -348,6 +348,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
   int position = 0, duration = 0;
   String message = '';
   bool exporting = false;
+  String task = 'Export';
   int percent = 0;
   String? outcome;
   Timer? timer;
@@ -458,12 +459,22 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
             onTap: () {
               Navigator.pop(sheet);
               work(() async {
-                final r = data(await native.invokeMethod('mashup', {'a': id, 'b': s['id'], 'pa': p, 'pb': widget.projects[s['id']]}));
-                p = data(r['pa']);
-                other = data(r['pb']);
-                widget.projects[id] = p;
-                await native.invokeMethod('save', {'p': p});
-                message = r['ok'] == true ? 'Mashup playing' : 'Mashup playing (keys are not a close match)';
+                setState(() {
+                  task = 'Mashup';
+                  exporting = true;
+                  percent = 0;
+                  outcome = null;
+                });
+                try {
+                  final r = data(await native.invokeMethod('mashup', {'a': id, 'b': s['id'], 'pa': p, 'pb': widget.projects[s['id']]}));
+                  p = data(r['pa']);
+                  other = data(widget.projects[s['id']]);
+                  other!['id'] = s['id'];
+                  message = r['info'] as String;
+                } on PlatformException catch (e) {
+                  outcome = 'Mashup failed: ${e.message}';
+                }
+                if (mounted) setState(() => exporting = false);
               });
             },
           ),
@@ -473,6 +484,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
 
   Future<void> export() => work(() async {
         setState(() {
+          task = 'Export';
           exporting = true;
           percent = 0;
           outcome = null;
@@ -486,7 +498,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       });
 
   Widget exportPanel(Color color) {
-    final failed = outcome?.startsWith('Export failed') ?? false;
+    final failed = outcome?.startsWith('$task failed') ?? false;
     final value = exporting ? percent / 100 : (failed ? 0.0 : 1.0);
     return Positioned.fill(
       child: ColoredBox(
@@ -495,7 +507,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(exporting ? 'Exporting... $percent%' : (failed ? 'Export failed' : 'Done 100%'),
+              Text(exporting ? '${task == 'Export' ? 'Exporting' : 'Mixing'}... $percent%' : (failed ? '$task failed' : 'Done 100%'),
                   style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
               const SizedBox(height: 20),
               Container(
@@ -621,11 +633,11 @@ class Wave extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
+      ..strokeWidth = 0.9
       ..shader = LinearGradient(colors: [cyan, color, pink]).createShader(Offset.zero & size);
     final amp = playing ? 1.0 : 0.3;
-    for (var line = 0; line < 28; line++) {
-      final k = line / 28;
+    for (var line = 0; line < 56; line++) {
+      final k = line / 56;
       final path = Path();
       for (var i = 0; i <= 90; i++) {
         final u = i / 90;

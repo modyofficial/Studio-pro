@@ -57,11 +57,11 @@ class _OrbPainter extends CustomPainter {
 
     // Two families of spirals crossing each other
     for (final twist in [2.5, -2.5]) {
-      for (var k = 0; k < 36; k++) {
+      for (var k = 0; k < 72; k++) {
         final path = Path();
         for (var i = 0; i <= 90; i++) {
           final v = i / 90 * pi;
-          final a = k / 36 * 2 * pi + v * twist + t * 0.35;
+          final a = k / 72 * 2 * pi + v * twist + t * 0.35;
           final d = 1 + (0.09 + 0.08 * beat) * sin(5 * v + t * 2) * sin(3 * a - t);
           final x = sin(v) * cos(a) * d;
           final y = cos(v) * d;
@@ -70,7 +70,7 @@ class _OrbPainter extends CustomPainter {
           final p = c + Offset(x, y * cos(tilt) - z * sin(tilt)) * r;
           i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
         }
-        if (k % 9 == 0) canvas.drawPath(path, glow);
+        if (k % 18 == 0) canvas.drawPath(path, glow);
         canvas.drawPath(path, line);
       }
     }

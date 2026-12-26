@@ -23,6 +23,10 @@ jobs:
           cp native/*.kt "$DIR/"
           cp -r native/res/. android/app/src/main/res/
           cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          curl -fsSL --retry 3 -o /tmp/s.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems-int8.tar.bz2
+          tar xjf /tmp/s.tar.bz2 -C /tmp
+          mkdir -p android/app/src/main/assets
+          cp /tmp/sherpa-onnx-spleeter-2stems-int8/*.onnx android/app/src/main/assets/
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/' android/app/build.gradle.kts
           cat native/deps.gradle.kts >> android/app/build.gradle.kts
       - run: flutter build apk --debug

@@ -2,6 +2,7 @@ package com.mixdj.studio
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -70,7 +71,16 @@ class Engine(private val context: Context) {
         waiting = null
     }
 
+    @Volatile var renderPercent = -1
+    private var mix: File? = null
+
+    fun playMix(song: Song, file: File, p: Project) {
+        load(Song(-1, song.title, "", Uri.fromFile(file)), p)
+        mix = file
+    }
+
     fun load(song: Song, p: Project) {
+        mix = null
         retries = 0
         lastError = null
         cancelWaiting()
@@ -143,6 +153,21 @@ class Engine(private val context: Context) {
     }
 
     fun export(a: Song, pa: Project, b: Song?, pb: Project?, done: (String) -> Unit) {
+        val made = mix
+        if (made != null) {
+            val plain = pa.speed == 1f && pa.pitch == 1f && pa.d8 == 0f && pa.reverb == 0f && pa.bass == 0f && pa.beat == 0f
+            if (plain) {
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                kotlin.concurrent.thread {
+                    val text = runCatching { publish(made, "mashup_${System.currentTimeMillis()}.wav") }
+                        .getOrElse { "Export failed: ${it.message}" }
+                    main.post { done(text) }
+                }
+            } else render(Song(-1, a.title, "", Uri.fromFile(made)), pa, null, null, done)
+        } else render(a, pa, b, pb, done)
+    }
+
+    private fun render(a: Song, pa: Project, b: Song?, pb: Project?, done: (String) -> Unit) {
         val title = a.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(40)
         val name = "${title}_mixdj_${System.currentTimeMillis()}.m4a"
         val temp = File(context.cacheDir, name)
@@ -184,6 +209,7 @@ class Engine(private val context: Context) {
 
     /** 0..99 while encoding; must be called on the main thread. */
     fun progress(): Int {
+        if (renderPercent >= 0) return renderPercent
         val holder = ProgressHolder()
         val state = exporter?.getProgress(holder) ?: return 99
         return if (state == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.coerceAtMost(99) else 0
@@ -197,7 +223,7 @@ class Engine(private val context: Context) {
         }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, name)
-            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+            put(MediaStore.Audio.Media.MIME_TYPE, if (name.endsWith(".wav")) "audio/x-wav" else "audio/mp4")
             put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/MixDJ")
         }
         val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)!!
