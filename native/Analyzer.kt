@@ -8,13 +8,13 @@ import android.net.Uri
 import java.nio.ByteOrder
 import kotlin.math.*
 
-data class Analysis(val bpm: Float, val key: Int, val energy: Float)
+data class Analysis(val bpm: Float, val key: Int, val energy: Float, val beatMs: Long = 0)
 
 val keyNames = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 fun keyName(k: Int) = if (k < 0) "?" else keyNames[k % 12] + if (k >= 12) "m" else ""
 
 /** Decodes 60 s to mono, skipping the intro of long songs. */
-private fun decode(context: Context, uri: Uri): Pair<FloatArray, Int> {
+private fun decode(context: Context, uri: Uri): Triple<FloatArray, Int, Long> {
     val ex = MediaExtractor()
     ex.setDataSource(context, uri, null)
     val track = (0 until ex.trackCount).first {
@@ -24,6 +24,7 @@ private fun decode(context: Context, uri: Uri): Pair<FloatArray, Int> {
     ex.selectTrack(track)
     if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > 100_000_000L)
         ex.seekTo(30_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    val startMs = max(0L, ex.sampleTime / 1000)
     val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
     codec.configure(format, null, null, 0)
     codec.start()
@@ -70,18 +71,18 @@ private fun decode(context: Context, uri: Uri): Pair<FloatArray, Int> {
         codec.release()
         ex.release()
     }
-    return data.copyOf(n) to rate
+    return Triple(data.copyOf(n), rate, startMs)
 }
 
 fun analyze(context: Context, uri: Uri): Analysis {
-    val (x, rate) = decode(context, uri)
+    val (x, rate, startMs) = decode(context, uri)
     val hop = 512
     val env = FloatArray(x.size / hop) { f ->
         var e = 0f
         for (i in 0 until hop) e += x[f * hop + i] * x[f * hop + i]
         sqrt(e / hop)
     }
-    require(env.size > 200) { "الأغنية قصيرة جداً" }
+    require(env.size > 200) { "Song is too short" }
     val onset = FloatArray(env.size) { if (it == 0) 0f else max(0f, env[it] - env[it - 1]) }
     // Smooth and centre the onsets before comparing them with themselves
     val smooth = FloatArray(onset.size) {
@@ -92,7 +93,8 @@ fun analyze(context: Context, uri: Uri): Analysis {
     val fps = rate.toFloat() / hop
     var bpm = 100f
     var best = -Float.MAX_VALUE
-    for (b in 60..180) {
+    for (step in 240..720) {
+        val b = step / 4f
         val lag = fps * 60 / b
         var sum = 0f
         var i = lag.toInt() + 1
@@ -106,8 +108,17 @@ fun analyze(context: Context, uri: Uri): Analysis {
         // Average per pair, with a gentle preference for common tempos
         val octaves = ln(b / 125f) / ln(2f)
         val score = sum / (smooth.size - lag.toInt() - 1) * exp(-0.5f * octaves * octaves)
-        if (score > best) { best = score; bpm = b.toFloat() }
+        if (score > best) { best = score; bpm = b }
     }
+    // Where the beats fall inside the analysed part
+    val period = fps * 60 / bpm
+    val phase = (0 until period.toInt()).maxByOrNull { first ->
+        var sum = 0f
+        var at = first.toFloat()
+        while (at < onset.size) { sum += onset[at.toInt()]; at += period }
+        sum
+    } ?: 0
+    val beatMs = startMs + (phase * hop * 1000L) / rate
     // Chroma with Goertzel, then Krumhansl key profiles
     val chroma = FloatArray(12)
     val size = 8192
@@ -149,7 +160,7 @@ fun analyze(context: Context, uri: Uri): Analysis {
         dot / sqrt(norm)
     }!!
     val energy = (env.average().toFloat() * 4).coerceIn(0f, 1f)
-    return Analysis(bpm, key, energy)
+    return Analysis(bpm, key, energy, beatMs)
 }
 
 fun autoTune(p: Project, a: Analysis): Project {

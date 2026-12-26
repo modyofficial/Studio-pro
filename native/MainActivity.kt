@@ -73,10 +73,13 @@ class MainActivity : FlutterActivity() {
             "delete" -> { prefs.edit().remove("${call.argument<Number>("id")}").apply(); result.success(null) }
             "load" -> { audio.load(song(call.argument("id")), map("p")); result.success(null) }
             "apply" -> { audio.apply(map("p")); result.success(null) }
+            "play" -> { audio.player.play(); result.success(null) }
+            "progress" -> result.success(audio.progress())
             "toggle" -> {
-                if (audio.player.isPlaying) { audio.player.pause(); audio.second.pause() }
+                if (audio.player.playbackState == 1) audio.player.prepare()
+                if (audio.player.playWhenReady && audio.player.playbackState != 4) { audio.player.pause(); audio.second.pause() }
                 else {
-                    if (audio.player.playbackState == 4) { audio.player.seekTo(0); audio.second.seekTo(0) }
+                    if (audio.player.playbackState == 4) { audio.player.seekTo(audio.startA); audio.second.seekTo(audio.startB) }
                     audio.player.play()
                     if (audio.second.playbackState != 1) audio.second.play()
                 }
@@ -85,7 +88,7 @@ class MainActivity : FlutterActivity() {
             "stop" -> { audio.player.stop(); audio.second.stop(); result.success(null) }
             "state" -> {
                 if (audio.player.playbackState == 4) audio.second.pause()
-                result.success(mapOf("playing" to audio.player.isPlaying,
+                result.success(mapOf("playing" to audio.player.isPlaying, "error" to audio.lastError,
                     "position" to audio.player.currentPosition,
                     "duration" to audio.player.duration.coerceAtLeast(0)))
             }
@@ -103,13 +106,13 @@ class MainActivity : FlutterActivity() {
                     val both = runCatching { analyze(applicationContext, a.uri) to analyze(applicationContext, b.uri) }
                     runOnUiThread {
                         both.fold({ (x, y) ->
-                            val first = pa.copy(bpm = if (pa.bpm > 0) pa.bpm else x.bpm, key = x.key, energy = x.energy)
-                            var second = pb.copy(bpm = if (pb.bpm > 0) pb.bpm else y.bpm, key = y.key)
+                            val first = pa.copy(bpm = x.bpm, key = x.key, energy = x.energy)
+                            var second = pb.copy(bpm = y.bpm, key = y.key)
                             fun root(k: Int) = k % 12 + if (k >= 12) 3 else 0
                             val shift = ((root(x.key) - root(y.key)) % 12 + 18) % 12 - 6
                             val ok = shift in -2..2
                             if (ok) second = second.copy(pitch = first.pitch * Math.pow(2.0, shift / 12.0).toFloat())
-                            audio.mashup(a, first, b, second)
+                            audio.mashup(a, first, b, second, x.beatMs, y.beatMs)
                             result.success(mapOf("pa" to first.toMap(), "pb" to second.toMap(), "ok" to ok))
                         }, { result.error("native", it.message, null) })
                     }

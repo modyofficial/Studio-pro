@@ -24,8 +24,8 @@ fun loadSongs(context: Context): List<Song> {
             val id = c.getLong(0)
             songs += Song(
                 id,
-                c.getString(1) ?: "بدون اسم",
-                c.getString(2) ?: "غير معروف",
+                c.getString(1) ?: "Untitled",
+                c.getString(2) ?: "Unknown",
                 ContentUris.withAppendedId(collection, id)
             )
         }

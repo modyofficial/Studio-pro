@@ -22,7 +22,7 @@ Color songColor(double e) => e < 0.5
 void main() => runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: Colors.black),
-      builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+      builder: (_, child) => Directionality(textDirection: TextDirection.ltr, child: child!),
       home: const Intro(),
     ));
 
@@ -237,8 +237,6 @@ class _LibraryState extends State<Library> {
   }
 
   Future<void> open(Data song) async {
-    await native.invokeMethod('stop');
-    if (!mounted) return;
     await Navigator.push(context, PageRouteBuilder(
       pageBuilder: (_, __, ___) => Studio(song: song, songs: songs!, projects: projects),
       transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
@@ -295,13 +293,13 @@ class _LibraryState extends State<Library> {
           color: const Color(0x5500E5FF),
           child: Column(children: [
             const NeonOrb(size: 170),
-            Text('المكتبة • دوس على اسم أغنية مضافة', style: Theme.of(context).textTheme.titleMedium),
+            Text('Library • Tap an added song to edit', style: Theme.of(context).textTheme.titleMedium),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: TextField(
                 onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
                 decoration: InputDecoration(
-                  hintText: 'دوّر على أغنية',
+                  hintText: 'Search songs',
                   prefixIcon: const Icon(Icons.search),
                   filled: true,
                   fillColor: Colors.white10,
@@ -311,7 +309,7 @@ class _LibraryState extends State<Library> {
             ),
             Expanded(
               child: denied
-                  ? Center(child: Glass(onTap: start, child: const Text('اسمح بالوصول للأغاني')))
+                  ? Center(child: Glass(onTap: start, child: const Text('Allow access to music')))
                   : songs == null
                       ? const Center(child: CircularProgressIndicator())
                       : ListView.builder(itemCount: shown.length, itemBuilder: (_, i) => row(shown[i])),
@@ -346,6 +344,9 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
   bool playScreen = false, busy = false, playing = false;
   int position = 0, duration = 0;
   String message = '';
+  bool exporting = false;
+  int percent = 0;
+  String? outcome;
   Timer? timer;
   late final wave = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
 
@@ -354,12 +355,18 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
     super.initState();
     native.invokeMethod('load', {'id': id, 'p': p});
     timer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
+      if (exporting) {
+        final v = await native.invokeMethod<int>('progress') ?? 0;
+        if (mounted && exporting) setState(() => percent = max(percent, v));
+        return;
+      }
       final s = data(await native.invokeMethod('state'));
       if (!mounted) return;
       setState(() {
         playing = s['playing'] as bool;
         position = s['position'] as int;
         duration = s['duration'] as int;
+        if (s['error'] != null) message = 'Playback error: ${s['error']}';
       });
     });
   }
@@ -389,7 +396,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
     try {
       await job();
     } on PlatformException catch (e) {
-      message = 'حصل خطأ: ${e.message}';
+      message = 'Error: ${e.message}';
     }
     if (mounted) setState(() => busy = false);
   }
@@ -400,9 +407,25 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
         child: Text(label),
       );
 
+  Widget preset(String label, bool active, double speed, double pitch, double bass) => Glass(
+        color: active ? songColor(num_(p['energy'])) : null,
+        onTap: () => update({
+          'speed': active ? 1.0 : speed,
+          'pitch': active ? 1.0 : pitch,
+          'bass': num_(p['beat']) > 0 ? num_(p['beat']) : (active ? 0.0 : bass),
+        }),
+        child: Text(label),
+      );
+
   Widget slider(String label, String field, double min, double max) => Column(children: [
         Text('$label ${num_(p[field]).toStringAsFixed(2)}'),
-        Slider(value: num_(p[field]).clamp(min, max), min: min, max: max, activeColor: songColor(num_(p['energy'])), onChanged: (v) => update({field: v})),
+        Slider(value: num_(p[field]).clamp(min, max), min: min, max: max, activeColor: songColor(num_(p['energy'])), onChanged: (v) => field == 'speed' || field == 'pitch'
+                ? setState(() {
+                    p = {...p, field: v};
+                    if (field == 'pitch') p['linked'] = false;
+                  })
+                : update({field: v}),
+            onChangeEnd: (v) => update({field: v})),
       ]);
 
   void pickMashup() {
@@ -411,7 +434,20 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       context: context,
       backgroundColor: const Color(0xFF111114),
       builder: (sheet) => ListView(children: [
-        if (others.isEmpty) const ListTile(title: Text('ضيف أغنية تانية للمشروع الأول')),
+        if (others.isEmpty) const ListTile(title: Text('Add another song to your projects first')),
+        if (other != null)
+          ListTile(
+            leading: const Icon(Icons.close),
+            title: const Text('Remove mashup'),
+            onTap: () {
+              Navigator.pop(sheet);
+              work(() async {
+                await native.invokeMethod('load', {'id': id, 'p': p});
+                other = null;
+                message = '';
+              });
+            },
+          ),
         for (final s in others)
           ListTile(
             title: Text(s['title'] as String),
@@ -421,11 +457,69 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
                 final r = data(await native.invokeMethod('mashup', {'a': id, 'b': s['id'], 'pa': p, 'pb': widget.projects[s['id']]}));
                 p = data(r['pa']);
                 other = data(r['pb']);
-                message = r['ok'] == true ? 'الماشب شغال' : 'الماشب شغال، بس النغمتين مش متوافقتين قوي';
+                widget.projects[id] = p;
+                await native.invokeMethod('save', {'p': p});
+                message = r['ok'] == true ? 'Mashup playing' : 'Mashup playing (keys are not a close match)';
               });
             },
           ),
       ]),
+    );
+  }
+
+  Future<void> export() => work(() async {
+        setState(() {
+          exporting = true;
+          percent = 0;
+          outcome = null;
+        });
+        try {
+          outcome = await native.invokeMethod<String>('export', {'a': id, 'pa': p, 'b': other?['id'], 'pb': other});
+        } on PlatformException catch (e) {
+          outcome = 'Export failed: ${e.message}';
+        }
+        if (mounted) setState(() => exporting = false);
+      });
+
+  Widget exportPanel(Color color) {
+    final failed = outcome?.startsWith('Export failed') ?? false;
+    final value = exporting ? percent / 100 : (failed ? 0.0 : 1.0);
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black87,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(exporting ? 'Exporting... $percent%' : (failed ? 'Export failed' : 'Done 100%'),
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 20),
+              Container(
+                height: 14,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white24), color: Colors.white10),
+                alignment: Alignment.centerLeft,
+                child: AnimatedFractionallySizedBox(
+                  duration: const Duration(milliseconds: 250),
+                  widthFactor: value,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(colors: [cyan, color, pink]),
+                      boxShadow: [BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 14)],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (!exporting) ...[
+                SelectableText(outcome ?? '', textAlign: TextAlign.center),
+                Glass(color: color, onTap: () => setState(() => outcome = null), child: const Text('Close')),
+              ],
+            ]),
+          ),
+        ),
+      ),
     );
   }
 
@@ -445,60 +539,70 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
           Glass(onTap: () => update({'bpm': bpm * 2}), child: const Text('BPM ×2')),
         ]),
       Wrap(alignment: WrapAlignment.center, children: [
-        toggle('سلو', 'speed', 0.85, 1),
-        toggle('سبيد أب', 'speed', 1.15, 1),
+        preset('Slow', num_(p['speed']) < 1, 0.8, 0.9, 0.25),
+        preset('Speed Up', num_(p['speed']) > 1, 1.22, 1.1, 0),
         toggle('8D', 'd8', 0.8),
-        toggle('ريفيرب', 'reverb', 0.5),
-        toggle('بيتش', 'pitch', 1.12, 1),
+        toggle('Reverb', 'reverb', 0.5),
+        Glass(
+          color: (num_(p['pitch']) - 1.12).abs() < 0.001 ? color : null,
+          onTap: () => update({'pitch': (num_(p['pitch']) - 1.12).abs() < 0.001 ? 1.0 : 1.12}),
+          child: const Text('Pitch'),
+        ),
         Glass(
           color: num_(p['beat']) > 0 ? color : null,
           onTap: () {
             final v = num_(p['beat']) > 0 ? 0.0 : 0.7;
             update({'beat': v, 'bass': v});
           },
-          child: const Text('دبات'),
+          child: const Text('Beats'),
         ),
       ]),
-      Glass(color: color, onTap: () => work(() async => update(data(await native.invokeMethod('auto', {'id': id, 'p': p})))), child: Text(busy ? 'بحلّل...' : '✨ ظبطها')),
+      Glass(color: color, onTap: () => work(() async {
+        await update(data(await native.invokeMethod('auto', {'id': id, 'p': p})));
+        await native.invokeMethod('play');
+      }), child: Text(busy ? 'Analyzing...' : '✨ Auto Tune')),
       Glass(
         onTap: () => update({'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0, 'size': 1.0, 'time': 0.6, 'linked': false}),
-        child: const Text('رجّع الأصلي'),
+        child: const Text('Reset'),
       ),
-      Glass(color: other == null ? null : color, onTap: pickMashup, child: const Text('ماشب أب')),
-      Glass(onTap: () => setState(() => playScreen = true), child: const Text('التشغيل')),
+      Glass(color: other == null ? null : color, onTap: pickMashup, child: const Text('Mashup')),
+      Glass(onTap: () => setState(() => playScreen = true), child: const Text('Player')),
     ];
     final play = [
       AnimatedBuilder(animation: wave, builder: (_, __) => CustomPaint(size: const Size(double.infinity, 180), painter: Wave(wave.value, color, playing))),
       Center(child: Text('${clock(position)} / ${clock(duration)}', style: const TextStyle(fontSize: 22))),
-      slider('السرعة', 'speed', 0.5, 1.5),
-      slider('البيتش', 'pitch', 0.7, 1.3),
-      slider('قوة 8D', 'd8', 0, 1),
-      slider('قوة الريفيرب', 'reverb', 0, 1),
-      slider('حجم الصدى', 'size', 0.5, 1.5),
-      slider('وقت الصدى', 'time', 0, 1),
-      Glass(color: p['linked'] == true ? color : null, onTap: () => update({'linked': p['linked'] != true}), child: const Text('الطبقة مع السرعة')),
+      slider('Speed', 'speed', 0.5, 1.5),
+      slider('Pitch', 'pitch', 0.7, 1.3),
+      slider('8D amount', 'd8', 0, 1),
+      slider('Reverb amount', 'reverb', 0, 1),
+      slider('Room size', 'size', 0.5, 1.5),
+      slider('Echo time', 'time', 0, 1),
+      Glass(color: p['linked'] == true ? color : null, onTap: () => update({'linked': p['linked'] != true}), child: const Text('Link pitch to speed')),
       Center(child: Glass(width: 96, height: 96, color: color, onTap: () => native.invokeMethod('toggle'), child: Icon(playing ? Icons.pause : Icons.play_arrow, size: 44))),
-      Glass(onTap: () => work(() async => message = await native.invokeMethod('export', {'a': id, 'pa': p, 'b': other?['id'], 'pb': other}) as String), child: Text(busy ? 'بصدّر...' : 'حفظ وتصدير')),
+      Glass(color: color, onTap: export, child: const Text('Save & Export')),
     ];
     return PopScope(
-      canPop: !playScreen,
+      canPop: !playScreen && !exporting,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => playScreen = false);
+        if (!didPop && !exporting) setState(() => playScreen = false);
       },
       child: Scaffold(
-        body: Glow(
+        body: Stack(fit: StackFit.expand, children: [
+          Glow(
           color: color.withValues(alpha: playScreen ? 0.8 : 0.35),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 450),
             child: ListView(key: ValueKey(playScreen), padding: const EdgeInsets.all(16), children: [
               Align(alignment: AlignmentDirectional.centerStart, child: Glass(width: 46, height: 46, onTap: () => Navigator.maybePop(context), child: const Icon(Icons.arrow_back))),
               Text(widget.song['title'] as String, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
-              Text(bpm > 0 && key >= 0 ? '${bpm.round()} BPM • ${names[key % 12]}${key >= 12 ? 'm' : ''}' : 'لسه ما اتحللتش', textAlign: TextAlign.center),
+              Text(bpm > 0 && key >= 0 ? '${bpm.round()} BPM • ${names[key % 12]}${key >= 12 ? 'm' : ''}' : 'Not analyzed yet', textAlign: TextAlign.center),
               ...(playScreen ? play : edit),
               Text(message, textAlign: TextAlign.center),
             ]),
           ),
         ),
+          if (exporting || outcome != null) exportPanel(color),
+        ]),
       ),
     );
   }
