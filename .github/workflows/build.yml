@@ -1,0 +1,33 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.29.3'
+      - name: Generate Android folder and add native audio code
+        run: |
+          flutter create --platforms=android --org com.mixdj --project-name studio .
+          DIR=android/app/src/main/kotlin/com/mixdj/studio
+          cp native/*.kt "$DIR/"
+          cp -r native/res/. android/app/src/main/res/
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/' android/app/build.gradle.kts
+          cat native/deps.gradle.kts >> android/app/build.gradle.kts
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-app-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
