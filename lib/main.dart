@@ -11,7 +11,7 @@ typedef Data = Map<String, dynamic>;
 
 Data fresh(int id) => {
       'id': id, 'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0,
-      'bpm': 0.0, 'key': -1, 'energy': 0.5, 'size': 1.0, 'time': 0.6, 'linked': false,
+      'bpm': 0.0, 'key': -1, 'energy': 0.5, 'size': 1.0, 'time': 0.6, 'linked': true,
     };
 Data data(dynamic m) => Map<String, dynamic>.from(m as Map);
 double num_(dynamic v) => (v as num).toDouble();
@@ -229,8 +229,11 @@ class _LibraryState extends State<Library> {
   Future<void> listen(int id) async {
     if (current != id) {
       await native.invokeMethod('load', {'id': id, 'p': fresh(id)});
-      current = id;
-      playing = false;
+      setState(() {
+        current = id;
+        playing = true;
+      });
+      return;
     }
     final now = await native.invokeMethod<bool>('toggle');
     setState(() => playing = now ?? false);
@@ -254,7 +257,7 @@ class _LibraryState extends State<Library> {
     final id = s['id'] as int;
     final added = projects.containsKey(id);
     return ListTile(
-      onTap: added ? () => open(s) : null,
+      onTap: () => added ? open(s) : listen(id),
       leading: FutureBuilder<Uint8List?>(
         future: art[id] ??= native.invokeMethod<Uint8List>('art', {'id': id}),
         builder: (_, shot) => CircleAvatar(
@@ -412,6 +415,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
         onTap: () => update({
           'speed': active ? 1.0 : speed,
           'pitch': active ? 1.0 : pitch,
+          'linked': true,
           'bass': num_(p['beat']) > 0 ? num_(p['beat']) : (active ? 0.0 : bass),
         }),
         child: Text(label),
@@ -539,8 +543,8 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
           Glass(onTap: () => update({'bpm': bpm * 2}), child: const Text('BPM ×2')),
         ]),
       Wrap(alignment: WrapAlignment.center, children: [
-        preset('Slow', num_(p['speed']) < 1, 0.8, 0.9, 0.25),
-        preset('Speed Up', num_(p['speed']) > 1, 1.22, 1.1, 0),
+        preset('Slow', num_(p['speed']) < 1, 0.83, 0.83, 0.2),
+        preset('Speed Up', num_(p['speed']) > 1, 1.2, 1.2, 0),
         toggle('8D', 'd8', 0.8),
         toggle('Reverb', 'reverb', 0.5),
         Glass(
@@ -562,7 +566,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
         await native.invokeMethod('play');
       }), child: Text(busy ? 'Analyzing...' : '✨ Auto Tune')),
       Glass(
-        onTap: () => update({'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0, 'size': 1.0, 'time': 0.6, 'linked': false}),
+        onTap: () => update({'speed': 1.0, 'pitch': 1.0, 'd8': 0.0, 'reverb': 0.0, 'bass': 0.0, 'beat': 0.0, 'size': 1.0, 'time': 0.6, 'linked': true}),
         child: const Text('Reset'),
       ),
       Glass(color: other == null ? null : color, onTap: pickMashup, child: const Text('Mashup')),

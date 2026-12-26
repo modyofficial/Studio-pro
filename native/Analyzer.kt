@@ -166,8 +166,8 @@ fun analyze(context: Context, uri: Uri): Analysis {
 fun autoTune(p: Project, a: Analysis): Project {
     val base = p.copy(bpm = a.bpm, key = a.key, energy = a.energy, pitch = 1f)
     return when {
-        a.bpm >= 115 && a.energy > 0.5f -> base.copy(speed = 1.1f, d8 = 0.5f, reverb = 0.1f, bass = 0.5f, beat = 0.6f)
-        a.bpm <= 100 || a.energy < 0.35f -> base.copy(speed = 0.85f, pitch = 0.92f, d8 = 0.6f, reverb = 0.6f, bass = 0.3f, beat = 0f)
-        else -> base.copy(speed = 1f, d8 = 0.6f, reverb = 0.3f, bass = 0.4f, beat = 0.3f)
+        a.bpm >= 115 && a.energy > 0.5f -> base.copy(speed = 1.1f, pitch = 1.1f, linked = true, d8 = 0.5f, reverb = 0.1f, bass = 0.5f, beat = 0.6f)
+        a.bpm <= 100 || a.energy < 0.35f -> base.copy(speed = 0.85f, pitch = 0.85f, linked = true, d8 = 0.6f, reverb = 0.6f, bass = 0.3f, beat = 0f)
+        else -> base.copy(speed = 1f, linked = true, d8 = 0.6f, reverb = 0.3f, bass = 0.4f, beat = 0.3f)
     }
 }
