@@ -6,6 +6,8 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.*
 
 /** On-device AI (Spleeter 2 stems): keeps only the singer, or only the music. 44.1 kHz stereo. */
@@ -20,7 +22,7 @@ object Separator {
 
     fun run(context: Context, x: ShortArray, vocals: Boolean, progress: (Float) -> Unit): ShortArray {
         val env = OrtEnvironment.getEnvironment()
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) }
+        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)) }
         fun open(name: String) = env.createSession(context.assets.open("$name.int8.onnx").use { it.readBytes() }, options)
         val voice = open("vocals")
         val music = open("accompaniment")
@@ -32,12 +34,14 @@ object Separator {
         val re = Array(2) { Array(FRAMES) { FloatArray(N) } }
         val im = Array(2) { Array(FRAMES) { FloatArray(N) } }
         val input = ByteBuffer.allocateDirect(2 * FRAMES * BINS * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        // Two workers: one per channel for the FFTs, one per model for the AI. Same maths, less waiting
+        val pool = Executors.newFixedThreadPool(2)
+        fun <T> both(job: (Int) -> T): List<T> = pool.invokeAll(listOf(Callable { job(0) }, Callable { job(1) })).map { it.get() }
         // Start 3 hops early so the first samples are fully covered
         var start = -3 * HOP
         try {
             while (start < frames) {
-                input.clear()
-                for (c in 0..1) for (t in 0 until FRAMES) {
+                both { c -> for (t in 0 until FRAMES) {
                     val r = re[c][t]
                     val m = im[c][t]
                     m.fill(0f)
@@ -46,19 +50,17 @@ object Separator {
                         r[i] = if (at in 0 until frames) x[at * 2 + c] / 32768f * window[i] else 0f
                     }
                     fft(r, m)
-                    for (k in 0 until BINS) input.put(hypot(r[k], m[k]))
-                }
-                input.rewind()
+                    for (k in 0 until BINS) input.put((c * FRAMES + t) * BINS + k, hypot(r[k], m[k]))
+                } }
                 fun infer(s: OrtSession): FloatArray =
-                    OnnxTensor.createTensor(env, input, longArrayOf(2, 1, FRAMES.toLong(), BINS.toLong())).use { tensor ->
+                    OnnxTensor.createTensor(env, input.duplicate(), longArrayOf(2, 1, FRAMES.toLong(), BINS.toLong())).use { tensor ->
                         s.run(mapOf("x" to tensor)).use { res ->
                             val b = (res[0] as OnnxTensor).floatBuffer
                             FloatArray(b.remaining()).also { b.get(it) }
                         }
                     }
-                val v = infer(voice)
-                val a = infer(music)
-                for (c in 0..1) for (t in 0 until FRAMES) {
+                val (v, a) = both { m -> infer(if (m == 0) voice else music) }
+                both { c -> for (t in 0 until FRAMES) {
                     val r = re[c][t]
                     val m = im[c][t]
                     val base = (c * FRAMES + t) * BINS
@@ -79,7 +81,7 @@ object Separator {
                     for (i in 0 until N) m[i] = -m[i]
                     fft(r, m)
                     for (i in 0 until N) acc[c][t * HOP + i] += r[i] / N * window[i] / 1.5f
-                }
+                } }
                 val done = FRAMES * HOP
                 for (c in 0..1) {
                     for (i in 0 until done) {
@@ -93,6 +95,7 @@ object Separator {
                 progress(min(1f, start.toFloat() / frames))
             }
         } finally {
+            pool.shutdown()
             voice.close()
             music.close()
         }

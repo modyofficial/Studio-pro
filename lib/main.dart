@@ -3,10 +3,10 @@ import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'neon_orb.dart';
+import 'serpent.dart';
 
 const native = MethodChannel('mixdj');
-const cyan = Color(0xFF00E5FF), pink = Color(0xFFFF2BD6);
+const cyan = violet, pink = Color(0xFF7B2CBF);
 typedef Data = Map<String, dynamic>;
 
 Data fresh(int id) => {
@@ -15,13 +15,16 @@ Data fresh(int id) => {
     };
 Data data(dynamic m) => Map<String, dynamic>.from(m as Map);
 double num_(dynamic v) => (v as num).toDouble();
-Color songColor(double e) => e < 0.5
-    ? Color.lerp(const Color(0xFF2979FF), cyan, e * 2)!
-    : Color.lerp(pink, const Color(0xFFFF5A00), (e - 0.5) * 2)!;
+Color songColor(double e) => Color.lerp(const Color(0xFF7C4DFF), const Color(0xFFD94BF4), e.clamp(0.0, 1.0))!;
 
 void main() => runApp(MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(scaffoldBackgroundColor: Colors.black),
+      theme: ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.dark,
+          fontFamily: 'Outfit',
+          fontFamilyFallback: const ['Tajawal'],
+          scaffoldBackgroundColor: Colors.black),
       builder: (_, child) => Directionality(textDirection: TextDirection.ltr, child: child!),
       home: const Intro(),
     ));
@@ -97,7 +100,7 @@ class _GlowState extends State<Glow> with SingleTickerProviderStateMixin {
       );
 }
 
-/// Opening screen: twisting neon ribbons, then the name rises in the same colours.
+/// Opening screen: waves open up, the coil climbs, and the logo appears inside it.
 class Intro extends StatefulWidget {
   const Intro({super.key});
   @override
@@ -105,18 +108,19 @@ class Intro extends StatefulWidget {
 }
 
 class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
-  late final c = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200));
+  late final c = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200));
   @override
   void initState() {
     super.initState();
-    c.forward().whenComplete(() {
-      if (!mounted) return;
+    c.addStatusListener((status) {
+      if (status != AnimationStatus.completed || !mounted) return;
       Navigator.pushReplacement(context, PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
         pageBuilder: (_, __, ___) => const Library(),
         transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
       ));
     });
+    c.forward();
   }
 
   @override
@@ -127,67 +131,26 @@ class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: AnimatedBuilder(
-          animation: c,
-          builder: (_, __) {
-            final show = Curves.easeOutCubic.transform(((c.value - 0.3) / 0.45).clamp(0.0, 1.0));
-            return Column(children: [
-              Expanded(
-                flex: 3,
-                child: CustomPaint(size: Size.infinite, painter: Ribbons(c.value * 4.2)),
-              ),
-              Expanded(
-                flex: 2,
-                child: Opacity(
-                  opacity: show,
-                  child: Transform.translate(
-                    offset: Offset(0, 40 * (1 - show)),
-                    child: ShaderMask(
-                      blendMode: BlendMode.srcIn,
-                      shaderCallback: (r) => const LinearGradient(colors: [cyan, Color(0xFF8E5CFF), pink]).createShader(r),
-                      child: const Text('MIX DJ\nSTUDIO',
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 46, fontWeight: FontWeight.w800, letterSpacing: 6, height: 1.15)),
-                    ),
-                  ),
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => c.value = 1,
+          child: AnimatedBuilder(
+            animation: c,
+            builder: (_, __) {
+              double stage(double from, double to) => Curves.easeInOutCubic.transform(((c.value - from) / (to - from)).clamp(0.0, 1.0));
+              return Stack(fit: StackFit.expand, children: [
+                Flow(builder: (t) => CustomPaint(painter: SerpentWaves(t, open: stage(0, 0.45), power: 1.6 - stage(0.4, 0.9)))),
+                SerpentStage(
+                  size: MediaQuery.sizeOf(context).width * 0.98,
+                  grow: stage(0.15, 0.65),
+                  reveal: stage(0.38, 0.75),
+                  speed: 1.5,
                 ),
-              ),
-            ]);
-          },
+              ]);
+            },
+          ),
         ),
       );
-}
-
-class Ribbons extends CustomPainter {
-  Ribbons(this.t);
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..blendMode = BlendMode.plus
-      ..shader = const LinearGradient(colors: [cyan, Color(0xFF8E5CFF), pink]).createShader(Offset.zero & size);
-    // Two ribbons of fine lines that twist across each other
-    for (final side in [1.0, -1.0]) {
-      for (var line = 0; line < 45; line++) {
-        final k = line / 44;
-        final path = Path();
-        for (var i = 0; i <= 120; i++) {
-          final u = i / 120;
-          final spine = sin(u * 5 + t * 1.6 * side) * size.height * 0.13;
-          final width = sin(u * 7 - t * 2 + side) * size.height * 0.17;
-          final y = size.height * 0.6 + side * spine + (k - 0.5) * width + sin(u * 13 + k * 3 + t * 3) * 6;
-          i == 0 ? path.moveTo(0, y) : path.lineTo(u * size.width, y);
-        }
-        canvas.drawPath(path, paint..color = Colors.white.withValues(alpha: 0.55));
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(Ribbons old) => old.t != t;
 }
 
 class Library extends StatefulWidget {
@@ -295,7 +258,7 @@ class _LibraryState extends State<Library> {
         body: Glow(
           color: const Color(0x5500E5FF),
           child: Column(children: [
-            const NeonOrb(size: 170),
+            const SerpentStage(size: 190),
             Text('Library • Tap an added song to edit', style: Theme.of(context).textTheme.titleMedium),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -340,7 +303,7 @@ class Studio extends StatefulWidget {
   State<Studio> createState() => _StudioState();
 }
 
-class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
+class _StudioState extends State<Studio> {
   late final int id = widget.song['id'] as int;
   late Data p = Map.of(widget.projects[id]!);
   Data? other;
@@ -352,7 +315,6 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
   int percent = 0;
   String? outcome;
   Timer? timer;
-  late final wave = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
 
   @override
   void initState() {
@@ -378,7 +340,6 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     timer?.cancel();
-    wave.dispose();
     native.invokeMethod('stop');
     super.dispose();
   }
@@ -440,6 +401,7 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       backgroundColor: const Color(0xFF111114),
       builder: (sheet) => ListView(children: [
         if (others.isEmpty) const ListTile(title: Text('Add another song to your projects first')),
+        if (others.isNotEmpty) const ListTile(title: Text('الأغنية المفتوحة هي اللي هتبدأ، اختار التانية اللي تدخل معاها')),
         if (other != null)
           ListTile(
             leading: const Icon(Icons.close),
@@ -548,7 +510,13 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
     final key = p['key'] as int;
     const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     final edit = [
-      NeonOrb(color: color, bpm: bpm > 0 ? bpm : 60, size: 300),
+      SerpentStage(
+        size: 310,
+        color: color,
+        bpm: bpm > 0 ? bpm : 60,
+        speed: num_(p['speed']) * (1 + num_(p['d8'])),
+        power: 0.5 + num_(p['bass']) + num_(p['beat']) * 0.5 + num_(p['reverb']) * 0.3,
+      ),
       if (bpm > 0)
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Glass(onTap: () => update({'bpm': bpm / 2}), child: const Text('BPM ÷2')),
@@ -585,7 +553,13 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       Glass(onTap: () => setState(() => playScreen = true), child: const Text('Player')),
     ];
     final play = [
-      AnimatedBuilder(animation: wave, builder: (_, __) => CustomPaint(size: const Size(double.infinity, 180), painter: Wave(wave.value, color, playing))),
+      SizedBox(
+        height: 220,
+        child: Flow(
+          speed: playing ? num_(p['speed']) : 0.15,
+          builder: (t) => CustomPaint(size: Size.infinite, painter: SerpentWaves(t, color: color, power: playing ? 1 + num_(p['bass']) : 0.3)),
+        ),
+      ),
       Center(child: Text('${clock(position)} / ${clock(duration)}', style: const TextStyle(fontSize: 22))),
       slider('Speed', 'speed', 0.5, 1.5),
       slider('Pitch', 'pitch', 0.7, 1.3),
@@ -622,34 +596,4 @@ class _StudioState extends State<Studio> with SingleTickerProviderStateMixin {
       ),
     );
   }
-}
-
-class Wave extends CustomPainter {
-  Wave(this.t, this.color, this.playing);
-  final double t;
-  final Color color;
-  final bool playing;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..shader = LinearGradient(colors: [cyan, color, pink]).createShader(Offset.zero & size);
-    final amp = playing ? 1.0 : 0.3;
-    for (var line = 0; line < 28; line++) {
-      final k = line / 28;
-      final path = Path();
-      for (var i = 0; i <= 90; i++) {
-        final u = i / 90;
-        final y = size.height / 2 +
-            size.height * 0.4 * amp * sin(u * 9 + t * 2 * pi + k * 2.4) * (0.35 + 0.65 * sin(pi * u)) +
-            (k - 0.5) * size.height * 0.16;
-        i == 0 ? path.moveTo(0, y) : path.lineTo(u * size.width, y);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(Wave old) => true;
 }

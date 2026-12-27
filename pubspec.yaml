@@ -9,3 +9,20 @@ dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo.png
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: fonts/Outfit-600.ttf
+          weight: 600
+        - asset: fonts/Outfit-800.ttf
+          weight: 800
+        - asset: fonts/Outfit-900.ttf
+          weight: 900
+    - family: Tajawal
+      fonts:
+        - asset: fonts/Tajawal-700.ttf
+          weight: 700
+        - asset: fonts/Tajawal-800.ttf
+          weight: 800
