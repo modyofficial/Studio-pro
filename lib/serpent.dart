@@ -7,15 +7,15 @@ import 'package:flutter/scheduler.dart';
 const violet = Color(0xFFB561FF), deep = Color(0xFF5B12A8), lilac = Color(0xFFF1E2FF);
 
 /// A clock that keeps its phase when the speed changes, so lines never jump.
-class Flow extends StatefulWidget {
-  const Flow({super.key, this.speed = 1, required this.builder});
+class PhaseFlow extends StatefulWidget {
+  const PhaseFlow({super.key, this.speed = 1, required this.builder});
   final double speed;
   final Widget Function(double t) builder;
   @override
-  State<Flow> createState() => _FlowState();
+  State<PhaseFlow> createState() => _FlowState();
 }
 
-class _FlowState extends State<Flow> with SingleTickerProviderStateMixin {
+class _FlowState extends State<PhaseFlow> with SingleTickerProviderStateMixin {
   late final Ticker ticker;
   double t = 0;
   Duration last = Duration.zero;
@@ -48,7 +48,7 @@ class SerpentStage extends StatelessWidget {
   Widget build(BuildContext context) => Center(
         child: SizedBox.square(
           dimension: size,
-          child: Flow(
+          child: PhaseFlow(
             speed: speed,
             builder: (t) {
               final hit = exp(-((t * bpm / 60) % 1) * 6);

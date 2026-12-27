@@ -139,7 +139,7 @@ class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
             builder: (_, __) {
               double stage(double from, double to) => Curves.easeInOutCubic.transform(((c.value - from) / (to - from)).clamp(0.0, 1.0));
               return Stack(fit: StackFit.expand, children: [
-                Flow(builder: (t) => CustomPaint(painter: SerpentWaves(t, open: stage(0, 0.45), power: 1.6 - stage(0.4, 0.9)))),
+                PhaseFlow(builder: (t) => CustomPaint(painter: SerpentWaves(t, open: stage(0, 0.45), power: 1.6 - stage(0.4, 0.9)))),
                 SerpentStage(
                   size: MediaQuery.sizeOf(context).width * 0.98,
                   grow: stage(0.15, 0.65),
@@ -372,13 +372,16 @@ class _StudioState extends State<Studio> {
         child: Text(label),
       );
 
-  Widget preset(String label, bool active, double speed, double pitch, double bass) => Glass(
+  Widget preset(String label, bool active, double speed, double bass, double reverb, double time) => Glass(
         color: active ? songColor(num_(p['energy'])) : null,
         onTap: () => update({
           'speed': active ? 1.0 : speed,
-          'pitch': active ? 1.0 : pitch,
+          'pitch': active ? 1.0 : speed,
+          'reverb': active ? 0.0 : reverb,
+          'time': active ? 0.6 : time,
+          'size': 1.0,
           'linked': true,
-          'bass': num_(p['beat']) > 0 ? num_(p['beat']) : (active ? 0.0 : bass),
+          'bass': num_(p['beat']) > 0 ? num_(p['beat']) * 0.4 : (active ? 0.0 : bass),
         }),
         child: Text(label),
       );
@@ -523,8 +526,8 @@ class _StudioState extends State<Studio> {
           Glass(onTap: () => update({'bpm': bpm * 2}), child: const Text('BPM ×2')),
         ]),
       Wrap(alignment: WrapAlignment.center, children: [
-        preset('Slow', num_(p['speed']) < 1, 0.83, 0.83, 0.2),
-        preset('Speed Up', num_(p['speed']) > 1, 1.2, 1.2, 0),
+        preset('Slow', num_(p['speed']) < 1, 0.85, 0.15, 0.4, 0.55),
+        preset('Speed Up', num_(p['speed']) > 1, 1.25, 0.25, 0.12, 0.3),
         toggle('8D', 'd8', 0.8),
         toggle('Reverb', 'reverb', 0.5),
         Glass(
@@ -536,7 +539,7 @@ class _StudioState extends State<Studio> {
           color: num_(p['beat']) > 0 ? color : null,
           onTap: () {
             final v = num_(p['beat']) > 0 ? 0.0 : 0.7;
-            update({'beat': v, 'bass': v});
+            update({'beat': v, 'bass': v * 0.4});
           },
           child: const Text('Beats'),
         ),
@@ -555,18 +558,19 @@ class _StudioState extends State<Studio> {
     final play = [
       SizedBox(
         height: 220,
-        child: Flow(
+        child: PhaseFlow(
           speed: playing ? num_(p['speed']) : 0.15,
           builder: (t) => CustomPaint(size: Size.infinite, painter: SerpentWaves(t, color: color, power: playing ? 1 + num_(p['bass']) : 0.3)),
         ),
       ),
       Center(child: Text('${clock(position)} / ${clock(duration)}', style: const TextStyle(fontSize: 22))),
+      slider('Beat power', 'beat', 0, 1),
       slider('Speed', 'speed', 0.5, 1.5),
       slider('Pitch', 'pitch', 0.7, 1.3),
       slider('8D amount', 'd8', 0, 1),
       slider('Reverb amount', 'reverb', 0, 1),
       slider('Room size', 'size', 0.5, 1.5),
-      slider('Echo time', 'time', 0, 1),
+      slider('Reverb time', 'time', 0, 1),
       Glass(color: p['linked'] == true ? color : null, onTap: () => update({'linked': p['linked'] != true}), child: const Text('Link pitch to speed')),
       Center(child: Glass(width: 96, height: 96, color: color, onTap: () => native.invokeMethod('toggle'), child: Icon(playing ? Icons.pause : Icons.play_arrow, size: 44))),
       Glass(color: color, onTap: export, child: const Text('Save & Export')),

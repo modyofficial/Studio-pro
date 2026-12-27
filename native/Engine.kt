@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.media3.common.*
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -14,6 +15,22 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.transformer.*
 import java.io.File
+
+/** Speed/pitch first, then effects: the preview sounds like the exported file. */
+private class Chain(fx: Fx) : DefaultAudioSink.AudioProcessorChain {
+    private val sonic = SonicAudioProcessor()
+    private val processors = arrayOf<AudioProcessor>(sonic, fx)
+    override fun getAudioProcessors(): Array<AudioProcessor> = processors
+    override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
+        sonic.setSpeed(playbackParameters.speed)
+        sonic.setPitch(playbackParameters.pitch)
+        return playbackParameters
+    }
+    override fun applySkipSilenceEnabled(skipSilenceEnabled: Boolean) = false
+    override fun getMediaDuration(playoutDuration: Long): Long =
+        if (sonic.isActive) sonic.getMediaDuration(playoutDuration) else playoutDuration
+    override fun getSkippedOutputFrameCount() = 0L
+}
 
 class Engine(private val context: Context) {
     val fx = Fx()
@@ -28,7 +45,7 @@ class Engine(private val context: Context) {
     private fun build(processor: Fx, focus: Boolean): ExoPlayer {
         val factory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(processor)).build()
+                DefaultAudioSink.Builder(context).setAudioProcessorChain(Chain(processor)).build()
         }
         val attrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
